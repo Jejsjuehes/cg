@@ -2,24 +2,33 @@ import cv2
 import numpy as np
 import subprocess
 import os
+import shutil
 
 # Input / Output paths
 input_video = "lv_7517280242801642805_20250909152056.mp4"
 temp_video = "temp_enhanced.mp4"
 output_video = "enhanced_1080p.mp4"
 
+# Check input exists
+if not os.path.exists(input_video):
+    raise FileNotFoundError(f"❌ Input video not found: {input_video}")
+
 # Video capture
 cap = cv2.VideoCapture(input_video)
+if not cap.isOpened():
+    raise RuntimeError("❌ Could not open video. Check codec or path.")
+
 fps = cap.get(cv2.CAP_PROP_FPS)
-frame_width = 1920  # Full HD
-frame_height = 1080
+frame_width = 1920  # Full HD width
+frame_height = 1080  # Full HD height
 
 # Video writer (temporary video without audio)
-fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+fourcc = cv2.VideoWriter_fourcc(*'avc1')  # safer codec for mp4
 out = cv2.VideoWriter(temp_video, fourcc, fps, (frame_width, frame_height))
 
 print("🔄 Processing video... This may take time.")
 
+frame_count = 0
 while cap.isOpened():
     ret, frame = cap.read()
     if not ret:
@@ -33,7 +42,7 @@ while cap.isOpened():
 
     # Sharpen
     kernel = np.array([[0, -1, 0],
-                       [-1, 5,-1],
+                       [-1, 5, -1],
                        [0, -1, 0]])
     frame = cv2.filter2D(frame, -1, kernel)
 
@@ -52,22 +61,31 @@ while cap.isOpened():
     # Write enhanced frame
     out.write(frame)
 
+    frame_count += 1
+    if frame_count % 50 == 0:
+        print(f"Processed {frame_count} frames...")
+
 cap.release()
 out.release()
 
-print("✅ Video frames enhanced. Adding original audio...")
+print("✅ Video frames enhanced and saved to:", temp_video)
 
-# Merge original audio with enhanced video using ffmpeg
-subprocess.run([
-    "ffmpeg", "-y",
-    "-i", temp_video,
-    "-i", input_video,
-    "-c:v", "libx264", "-preset", "slow", "-crf", "18",
-    "-c:a", "aac", "-map", "0:v:0", "-map", "1:a:0",
-    output_video
-])
+# Check if ffmpeg is installed
+ffmpeg_installed = shutil.which("ffmpeg") is not None
 
-# Clean up temporary file
-os.remove(temp_video)
-
-print(f"🎉 Done! Saved as {output_video}")
+if ffmpeg_installed:
+    print("🎵 Merging original audio with enhanced video...")
+    subprocess.run([
+        "ffmpeg", "-y",
+        "-i", temp_video,
+        "-i", input_video,
+        "-c:v", "libx264", "-preset", "slow", "-crf", "18",
+        "-c:a", "aac", "-map", "0:v:0", "-map", "1:a:0",
+        output_video
+    ])
+    print(f"🎉 Done! Final video saved as {output_video}")
+    os.remove(temp_video)  # clean temp file
+else:
+    print("⚠️ FFmpeg not installed. Keeping enhanced video without audio.")
+    os.rename(temp_video, output_video)
+    print(f"🎉 Done! Final video saved as {output_video} (no audio)")
